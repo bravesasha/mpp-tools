@@ -595,6 +595,38 @@ class AuditTests(unittest.TestCase):
 
         self.assertEqual(client.issues[0]["state"], "open")
 
+    def test_runner_level_failure_marks_snapshot_unhealthy(self) -> None:
+        """A synthetic runner/adapter-level failure (e.g. emitted when a vector
+        file crashes mid-run) must be routed into snapshot.errors so the
+        target is excluded from valid_targets in analyze_deltas(), instead of
+        silently passing through as an ordinary observation whose unmatched
+        fingerprint would be dropped without a trace."""
+        rust = snapshot_from_conformance(
+            target="rust",
+            repo="tempoxyz/mpp-rs",
+            sha="rust1234567",
+            adapter_manifest={"capabilities": ["receipt.parse"]},
+            results={
+                "checks": [
+                    self.vector_check("SUCCESS"),
+                    {
+                        "name": "python receipt basic operation",
+                        "description": (
+                            "Vector file loads and its scenarios run without "
+                            "crashing the runner"
+                        ),
+                        "status": "FAILURE",
+                        "details": {
+                            "vector": "runner",
+                            "scenario": "vector_file_error",
+                            "testType": "build",
+                        },
+                    },
+                ]
+            },
+        )
+        self.assertTrue(rust.errors)
+
     @staticmethod
     def vector_check(status: str) -> dict[str, object]:
         return {

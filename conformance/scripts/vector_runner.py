@@ -861,7 +861,7 @@ class VectorRunner:
                     self.run_vector_file(adapter, all_vectors[vector_name], tag_filter=tag_filter)
                 except Exception as exc:
                     self._record_result(
-                        vector_file=vector_name,
+                        vector_file="runner",
                         test_type=TestType.BUILD,
                         test_name="vector_file_error",
                         adapter=adapter.name,

@@ -8,6 +8,7 @@ import io
 import json
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from harness import AdapterConfig
@@ -165,6 +166,45 @@ class VectorRunnerHelperTest(unittest.TestCase):
 
         self.assertEqual(self.runner.results, [])
         self.assertEqual(self.runner.version_skips, 1)
+
+    def test_run_records_runner_level_failure_when_vector_file_raises(self) -> None:
+        """A mid-file exception inside run_vector_file() must be caught by
+        run() and recorded with vector_file == "runner" (not the real
+        vector file name), so downstream audit tooling routes it into
+        snapshot errors instead of silently dropping unexecuted scenarios."""
+        self.runner.known_adapter_names = {"python"}
+
+        def raising_run_vector_file(adapter, path, tag_filter=None):
+            raise RuntimeError("adapter crashed mid-scenario")
+
+        self.runner.run_vector_file = raising_run_vector_file
+
+        with (
+            unittest.mock.patch(
+                "vector_runner.discover_adapters",
+                return_value={"python": self.adapter},
+            ),
+            unittest.mock.patch("vector_runner.build_adapter", return_value=None),
+            unittest.mock.patch(
+                "vector_runner.discover_vector_files",
+                return_value={"broken-vector": Path("/unused")},
+            ),
+        ):
+            self.runner.run(
+                adapter_names=["python"], vector_names=["broken-vector"]
+            )
+
+        runner_level_failures = [
+            r
+            for r in self.runner.results
+            if r.vector_file == "runner" and not r.passed
+        ]
+        self.assertEqual(len(runner_level_failures), 1)
+        self.assertEqual(runner_level_failures[0].test_name, "vector_file_error")
+
+        check = runner_level_failures[0].to_check()
+        self.assertEqual(check["details"]["vector"], "runner")
+        self.assertEqual(check["status"], "FAILURE")
 
     def test_compare_adapter_response_checks_error_message_substring(self) -> None:
         expected = {
